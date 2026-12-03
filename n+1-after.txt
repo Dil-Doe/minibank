@@ -1,0 +1,11 @@
+select distinct
+    c1_0.id,
+    a1_0.client_id,
+    a1_0.id,
+    a1_0.account_number,
+    a1_0.balance,
+    c1_0.email,
+    c1_0.name
+from clients c1_0
+left join accounts a1_0
+    on c1_0.id = a1_0.client_id
