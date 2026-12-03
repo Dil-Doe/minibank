@@ -2,3 +2,4 @@ databaseChangeLog:
   - include:
       file: schema.sql
       relativeToChangelogFile: true
+      logicalFilePath: src/main/resources/db/changelog/schema.sql
