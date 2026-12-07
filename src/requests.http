@@ -44,7 +44,7 @@ Content-Type: application/json
 
 {
   "name": "Test Client 3",
-  "email": "test.client3@example.com"
+  "email": "test.client4@example.com"
 }
 
 ### Создание счёта
@@ -52,7 +52,7 @@ POST http://localhost:8080/accounts
 Content-Type: application/json
 
 {
-  "clientId": 107,
+  "clientId": 110,
   "accountNumber": "TEST-103-001"
 }
 
