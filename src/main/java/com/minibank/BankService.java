@@ -1,231 +1,257 @@
 package com.minibank;
 
-import java.io.IOException;
-import java.io.InputStream;
+import java.util.List;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityTransaction;
+
 import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.Properties;
 
 public class BankService {
 
-    private final Properties dbProperties = new Properties();
-
-    public BankService() {
-        try (InputStream input = getClass().getResourceAsStream("/liquibase.properties")) {
-
-            if (input == null) {
-                throw new IllegalStateException("Файл liquibase.properties не найден");
-            }
-
-            dbProperties.load(input);
-
-        } catch (IOException e) {
-            throw new IllegalStateException("Не удалось загрузить настройки базы данных", e);
-        }
-    }
-
-    private Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(
-                dbProperties.getProperty("url"),
-                dbProperties.getProperty("username"),
-                dbProperties.getProperty("password")
-        );
-    }
-
     public Client registerClient(String name, String email) {
-        String sql = """
-                INSERT INTO clients (name, email)
-                VALUES (?, ?)
-                """;
+        EntityManager em = HibernateUtil.getEntityManagerFactory().createEntityManager();
+        EntityTransaction tx = em.getTransaction();
 
-        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(
-                     sql, Statement.RETURN_GENERATED_KEYS)) {
+        try {
+            tx.begin();
 
-            statement.setString(1, name);
-            statement.setString(2, email);
-            statement.executeUpdate();
+            Client client = new Client(name, email);
+            em.persist(client);
 
-            try (ResultSet keys = statement.getGeneratedKeys()) {
-                if (keys.next()) {
-                    return new Client(keys.getLong(1), name, email);
-                }
+            tx.commit();
+            return client;
+
+        } catch (RuntimeException e) {
+            if (tx.isActive()) {
+                tx.rollback();
             }
-
-            throw new SQLException("Не удалось получить ID клиента");
-
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось зарегистрировать клиента: " + e.getMessage(), e);
+            throw new IllegalStateException("Не удалось зарегистрировать клиента", e);
+        } finally {
+            em.close();
         }
     }
 
     public Account openAccount(Long clientId, String accountNumber) {
-        getClient(clientId);
+        EntityManager em = HibernateUtil.getEntityManagerFactory().createEntityManager();
+        EntityTransaction tx = em.getTransaction();
 
-        String sql = """
-                INSERT INTO accounts (client_id, account_number, balance)
-                VALUES (?, ?, 0)
-                """;
+        try {
+            tx.begin();
 
-        try (Connection connection = getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            Client client = em.find(Client.class, clientId);
 
-            statement.setLong(1, clientId);
-            statement.setString(2, accountNumber);
-            statement.executeUpdate();
-
-            try (ResultSet keys = statement.getGeneratedKeys()) {
-                if (keys.next()) {
-                    return new Account(
-                            keys.getLong(1),
-                            clientId,
-                            accountNumber,
-                            BigDecimal.ZERO
-                    );
-                }
+            if (client == null) {
+                throw new IllegalArgumentException("Клиент не найден: " + clientId);
             }
 
-            throw new SQLException("Не удалось получить ID счёта");
+            Account account = new Account(client, accountNumber, BigDecimal.ZERO);
+            em.persist(account);
 
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось открыть счёт: " + e.getMessage(), e);
+            tx.commit();
+            return account;
+
+        } catch (RuntimeException e) {
+            if (tx.isActive()) {
+                tx.rollback();
+            }
+            throw e;
+        } finally {
+            em.close();
         }
     }
 
     public Account getAccount(Long accountId) {
-        String sql = """
-                SELECT id, client_id, account_number, balance
-                FROM accounts
-                WHERE id = ?
-                """;
+        EntityManager em = HibernateUtil.getEntityManagerFactory().createEntityManager();
 
-        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+        try {
+            Account account = em.find(Account.class, accountId);
 
-            statement.setLong(1, accountId);
-
-            try (ResultSet result = statement.executeQuery()) {
-                if (result.next()) {
-                    return new Account(
-                            result.getLong("id"),
-                            result.getLong("client_id"),
-                            result.getString("account_number"),
-                            result.getBigDecimal("balance")
-                    );
-                }
+            if (account == null) {
+                throw new IllegalArgumentException("Счёт не найден: " + accountId);
             }
 
-            throw new IllegalArgumentException("Счёт не найден: " + accountId);
-
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось получить счёт", e);
+            return account;
+        } finally {
+            em.close();
         }
     }
 
     public Client getClient(Long clientId) {
-        String sql = """
-                SELECT id, name, email
-                FROM clients
-                WHERE id = ?
-                """;
+        EntityManager em = HibernateUtil.getEntityManagerFactory().createEntityManager();
 
-        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+        try {
+            Client client = em.find(Client.class, clientId);
 
-            statement.setLong(1, clientId);
-
-            try (ResultSet result = statement.executeQuery()) {
-                if (result.next()) {
-                    return new Client(
-                            result.getLong("id"),
-                            result.getString("name"),
-                            result.getString("email")
-                    );
-                }
+            if (client == null) {
+                throw new IllegalArgumentException("Клиент не найден: " + clientId);
             }
 
-            throw new IllegalArgumentException("Клиент не найден: " + clientId);
+            return client;
+        } finally {
+            em.close();
+        }
+    }
 
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось получить клиента", e);
+    public void transfer(Long fromAccountId, Long toAccountId, BigDecimal amount) {
+
+        EntityManager em1 = HibernateUtil.getEntityManagerFactory().createEntityManager();
+        EntityTransaction tx1 = em1.getTransaction();
+
+        try {
+            tx1.begin();
+
+            Account from = em1.find(Account.class, fromAccountId);
+
+            if (from == null) {
+                throw new IllegalArgumentException(
+                        "Счёт не найден: " + fromAccountId
+                );
+            }
+
+            if (from.getBalance().compareTo(amount) < 0) {
+                throw new IllegalStateException(
+                        "Недостаточно средств на счёте " + fromAccountId
+                );
+            }
+
+            from.setBalance(from.getBalance().subtract(amount));
+
+            em1.persist(new Transaction(
+                    from,
+                    amount.negate(),
+                    "TRANSFER_OUT",
+                    java.time.LocalDateTime.now()
+            ));
+
+            tx1.commit();
+
+        } catch (RuntimeException e) {
+            if (tx1.isActive()) {
+                tx1.rollback();
+            }
+            throw e;
+        } finally {
+            em1.close();
+        }
+
+        EntityManager em2 = HibernateUtil.getEntityManagerFactory()
+                .createEntityManager();
+        EntityTransaction tx2 = em2.getTransaction();
+
+        try {
+            tx2.begin();
+
+            Account to = em2.find(Account.class, toAccountId);
+
+            if (to == null) {
+                throw new IllegalArgumentException(
+                        "Счёт не найден: " + toAccountId
+                );
+            }
+
+            to.setBalance(to.getBalance().add(amount));
+
+            em2.persist(new Transaction(
+                    to,
+                    amount,
+                    "TRANSFER_IN",
+                    java.time.LocalDateTime.now()
+            ));
+
+            tx2.commit();
+
+        } catch (RuntimeException e) {
+            if (tx2.isActive()) {
+                tx2.rollback();
+            }
+            throw e;
+        } finally {
+            em2.close();
         }
     }
 
     public void deposit(Long accountId, BigDecimal amount) {
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Сумма пополнения должна быть положительной");
+            throw new IllegalArgumentException(
+                    "Сумма пополнения должна быть положительной"
+            );
         }
 
-        Account account = getAccount(accountId);
-        BigDecimal newBalance = account.getBalance().add(amount);
+        EntityManager em = HibernateUtil.getEntityManagerFactory()
+                .createEntityManager();
+        EntityTransaction tx = em.getTransaction();
 
-        updateBalance(accountId, newBalance);
-        recordTransaction(accountId, amount, "DEPOSIT");
-    }
+        try {
+            tx.begin();
 
-    public void transfer(
-            Long fromAccountId,
-            Long toAccountId,
-            BigDecimal amount
-    ) {
-        Account from = getAccount(fromAccountId);
+            Account account = em.find(Account.class, accountId);
 
-        if (from.getBalance().compareTo(amount) < 0) {
-            throw new IllegalStateException("Недостаточно средств на счёте " + fromAccountId);
-        }
+            if (account == null) {
+                throw new IllegalArgumentException(
+                        "Счёт не найден: " + accountId
+                );
+            }
 
-        from.setBalance(from.getBalance().subtract(amount));
-        updateBalance(fromAccountId, from.getBalance());
-        recordTransaction(fromAccountId, amount.negate(), "TRANSFER_OUT");
+            account.setBalance(account.getBalance().add(amount));
 
-        Account to = getAccount(toAccountId);
+            em.persist(new Transaction(
+                    account,
+                    amount,
+                    "DEPOSIT",
+                    java.time.LocalDateTime.now()
+            ));
 
-        to.setBalance(to.getBalance().add(amount));
-        updateBalance(toAccountId, to.getBalance());
-        recordTransaction(toAccountId, amount, "TRANSFER_IN");
-    }
+            tx.commit();
 
-    private void updateBalance(Long accountId, BigDecimal balance) {
-        String sql = """
-                UPDATE accounts
-                SET balance = ?
-                WHERE id = ?
-                """;
-
-        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
-
-            statement.setBigDecimal(1, balance);
-            statement.setLong(2, accountId);
-
-            statement.executeUpdate();
-
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось обновить баланс счёта", e);
+        } catch (RuntimeException e) {
+            if (tx.isActive()) {
+                tx.rollback();
+            }
+            throw e;
+        } finally {
+            em.close();
         }
     }
 
-    private void recordTransaction(
-            Long accountId,
-            BigDecimal amount,
-            String type
-    ) {
-        String sql = """
-                INSERT INTO transactions (account_id, amount, type)
-                VALUES (?, ?, ?)
-                """;
+    public List<Client> getAllClients() {
+        EntityManager em = HibernateUtil.getEntityManagerFactory()
+                .createEntityManager();
 
-        try (Connection connection = getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+        try {
+            return em.createQuery(
+                    "SELECT DISTINCT c FROM Client c LEFT JOIN FETCH c.accounts",
+                    Client.class
+            ).getResultList();
+        } finally {
+            em.close();
+        }
+    }
 
-            statement.setLong(1, accountId);
-            statement.setBigDecimal(2, amount);
-            statement.setString(3, type);
+    public void removeAccountFromClient(Long clientId, Long accountId) {
+        EntityManager em = HibernateUtil.getEntityManagerFactory().createEntityManager();
 
-            statement.executeUpdate();
+        EntityTransaction tx = em.getTransaction();
 
-        } catch (SQLException e) {
-            throw new IllegalStateException("Не удалось записать транзакцию", e);
+        try {
+            tx.begin();
+
+            Client client = em.find(Client.class, clientId);
+            Account account = em.find(Account.class, accountId);
+
+            if (client == null || account == null) {
+                throw new IllegalArgumentException("Клиент или аккаунт не найден");
+            }
+
+            client.removeAccount(account);
+
+            tx.commit();
+        } catch (RuntimeException e) {
+            if (tx.isActive()) {
+                tx.rollback();
+            }
+            throw e;
+        } finally {
+            em.close();
         }
     }
 }
