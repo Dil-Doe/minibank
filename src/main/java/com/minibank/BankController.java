@@ -94,4 +94,16 @@ public class BankController {
         transferService.transfer(fromAccountId, toAccountId, amount);
         return "Перевод успешно выполнен";
     }
+
+    @PostMapping("/accounts/deposit")
+    public String deposit(@RequestBody DepositRequest request) {
+        accountService.deposit(request.accountId(), request.amount());
+        return "Счёт успешно пополнен";
+    }
+
+    public record DepositRequest(
+            Long accountId,
+            java.math.BigDecimal amount
+    ) {
+    }
 }

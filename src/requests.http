@@ -65,3 +65,22 @@ Content-Type: application/json
   "toAccountId": 202,
   "amount": 1.00
 }
+
+### Проверка крупного перевода
+POST http://localhost:8080/transfer
+Content-Type: application/json
+
+{
+  "fromAccountId": 201,
+  "toAccountId": 202,
+  "amount": 15000.00
+}
+
+### Пополнение счёта 201
+POST http://localhost:8080/accounts/deposit
+Content-Type: application/json
+
+{
+  "accountId": 201,
+  "amount": 20000.00
+}
