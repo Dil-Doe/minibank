@@ -18,3 +18,6 @@ spring:
 
 minibank:
   large-transfer-threshold: 20000
+  kafka:
+    consumer:
+      enabled: true

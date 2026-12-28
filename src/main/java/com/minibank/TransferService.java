@@ -1,5 +1,9 @@
 package com.minibank;
 
+import com.minibank.kafka.TransactionEvent;
+import com.minibank.kafka.TransactionEventProducer;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
@@ -14,15 +18,18 @@ public class TransferService {
     private final TransactionRepository transactionRepository;
     private static final Logger log = LoggerFactory.getLogger(TransferService.class);
     private final MinibankProperties minibankProperties;
+    private final TransactionEventProducer eventProducer;
 
     public TransferService(
             AccountRepository accountRepository,
             TransactionRepository transactionRepository,
-            MinibankProperties minibankProperties
+            MinibankProperties minibankProperties,
+            TransactionEventProducer eventProducer
     ) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.minibankProperties = minibankProperties;
+        this.eventProducer = eventProducer;
     }
 
     @Transactional
@@ -73,5 +80,24 @@ public class TransferService {
                 "TRANSFER_IN",
                 LocalDateTime.now()
         ));
+
+        TransactionEvent event = TransactionEvent.create(
+                fromAccountId,
+                toAccountId,
+                amount
+        );
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            eventProducer.send(event);
+                        }
+                    }
+            );
+        } else {
+            eventProducer.send(event);
+        }
     }
 }

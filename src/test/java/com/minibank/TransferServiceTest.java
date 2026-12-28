@@ -1,5 +1,6 @@
 package com.minibank;
 
+import com.minibank.kafka.TransactionEventProducer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,9 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class TransferServiceTest {
+
+    @Mock
+    private TransactionEventProducer eventProducer;
 
     @Mock
     private AccountRepository accountRepository;
@@ -35,7 +39,8 @@ class TransferServiceTest {
         transferService = new TransferService(
                 accountRepository,
                 transactionRepository,
-                properties
+                properties,
+                eventProducer
         );
 
         Client client = new Client(1L, "Иван", "ivan@mail.com");
